@@ -1,0 +1,125 @@
+@import url("https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap");
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, #0d1330 0%, transparent 60%),
+    radial-gradient(900px 600px at 90% 110%, #14103a 0%, transparent 55%),
+    #05060f;
+  color: #eaf2ff;
+  font-family: "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+/* subtle drifting starfield behind the app */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 20% 30%, rgba(234, 242, 255, 0.9), transparent),
+    radial-gradient(1px 1px at 70% 20%, rgba(167, 139, 255, 0.8), transparent),
+    radial-gradient(1.5px 1.5px at 40% 70%, rgba(92, 242, 255, 0.7), transparent),
+    radial-gradient(1px 1px at 85% 60%, rgba(234, 242, 255, 0.7), transparent),
+    radial-gradient(1px 1px at 10% 80%, rgba(255, 106, 213, 0.5), transparent),
+    radial-gradient(1.5px 1.5px at 55% 45%, rgba(234, 242, 255, 0.6), transparent);
+  background-size: 100% 100%;
+  opacity: 0.5;
+  animation: twinkle 6s ease-in-out infinite alternate;
+}
+
+@keyframes twinkle {
+  from { opacity: 0.35; }
+  to { opacity: 0.65; }
+}
+
+button {
+  font-family: inherit;
+}
+
+.font-display {
+  letter-spacing: 0.02em;
+}
+
+input,
+textarea {
+  caret-color: #5cf2ff;
+}
+
+@keyframes fadeup {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fadeup {
+  animation: fadeup 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(92, 242, 255, 0.5); }
+  50% { box-shadow: 0 0 0 8px rgba(92, 242, 255, 0); }
+}
+.pulse-glow {
+  animation: pulseGlow 2s ease-in-out infinite;
+}
+
+@keyframes orbit {
+  to { transform: rotate(360deg); }
+}
+.orbit-ring {
+  animation: orbit 3s linear infinite;
+}
+
+@keyframes scan {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+.scan-line {
+  animation: scan 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  body::before {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+::selection {
+  background: rgba(92, 242, 255, 0.28);
+}
+
+.thin-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #1e2653;
+  border-radius: 999px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
