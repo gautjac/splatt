@@ -4,16 +4,106 @@ import { generateWorld, tryCacheImage } from "./api";
 import PanoViewer from "./components/PanoViewer";
 import Onboarding from "./components/Onboarding";
 
-const IDEAS = [
-  "une forêt boréale sous les aurores",
-  "un souk marocain à midi",
-  "une station spatiale en orbite basse",
-  "un lac gelé au crépuscule",
-  "une cathédrale engloutie",
-  "un désert de dunes rouges, nuit étoilée",
-  "un café parisien sous la pluie",
-  "une serre tropicale abandonnée",
-];
+export type Lang = "fr" | "en";
+
+const IDEAS: Record<Lang, string[]> = {
+  fr: [
+    "une forêt boréale sous les aurores",
+    "un souk marocain à midi",
+    "une station spatiale en orbite basse",
+    "un lac gelé au crépuscule",
+    "une cathédrale engloutie",
+    "un désert de dunes rouges, nuit étoilée",
+    "un café parisien sous la pluie",
+    "une serre tropicale abandonnée",
+  ],
+  en: [
+    "a boreal forest under the northern lights",
+    "a Moroccan souk at noon",
+    "a space station in low orbit",
+    "a frozen lake at dusk",
+    "a sunken cathedral",
+    "a desert of red dunes, starry night",
+    "a Paris café in the rain",
+    "an abandoned tropical greenhouse",
+  ],
+};
+
+const LABELS = {
+  fr: {
+    subtitle: "observatoire d'environnements",
+    help: "Aide",
+    heroLead: "Décris un lieu.",
+    heroAccent: "Tiens-toi dedans.",
+    heroBody:
+      "Écris quelques mots. Splatt génère un panorama 360° et te place en son centre — glisse pour regarder tout autour.",
+    placeholder: "ex. une forêt boréale sous les aurores…",
+    generate: "Générer",
+    genHint: "génération ~10–40 s · reste dans l'onglet",
+    worlds: "Tes mondes",
+    emptyWorlds: "Aucun monde pour l'instant. Génère ton premier environnement ci-dessus.",
+    enterWorld: "entrer ◉",
+    delete: "Supprimer",
+    footer: "Splatt · panorama génératif · local-first · pour Jac",
+    errorNet: "Erreur réseau",
+    errorImg: "Impossible de charger cette image.",
+    back: "Observatoire",
+    standingIn: "Tu te tiens dans",
+    projecting: "Projection…",
+    hideNarration: "Masquer la narration",
+    showNarration: "Afficher la narration",
+    gyroOn: "Gyroscope ●",
+    gyroOff: "Gyroscope",
+    lookHint: "glisse pour regarder · molette pour zoomer",
+    loading: [
+      "Composition de l'environnement…",
+      "Cartographie de l'horizon…",
+      "Tissage du panorama 360°…",
+      "Assemblage de la sphère…",
+      "Presque là, tu vas y être…",
+    ],
+  },
+  en: {
+    subtitle: "environment observatory",
+    help: "Help",
+    heroLead: "Describe a place.",
+    heroAccent: "Stand inside it.",
+    heroBody:
+      "Type a few words. Splatt generates a 360° panorama and places you at its centre — drag to look all around.",
+    placeholder: "e.g. a boreal forest under the northern lights…",
+    generate: "Generate",
+    genHint: "generating ~10–40 s · stay in this tab",
+    worlds: "Your worlds",
+    emptyWorlds: "No worlds yet. Generate your first environment above.",
+    enterWorld: "enter ◉",
+    delete: "Delete",
+    footer: "Splatt · generative panorama · local-first · for Jac",
+    errorNet: "Network error",
+    errorImg: "Couldn't load this image.",
+    back: "Observatory",
+    standingIn: "You are standing in",
+    projecting: "Projecting…",
+    hideNarration: "Hide narration",
+    showNarration: "Show narration",
+    gyroOn: "Gyroscope ●",
+    gyroOff: "Gyroscope",
+    lookHint: "drag to look · scroll to zoom",
+    loading: [
+      "Composing the environment…",
+      "Mapping the horizon…",
+      "Weaving the 360° panorama…",
+      "Assembling the sphere…",
+      "Almost there, you're about to arrive…",
+    ],
+  },
+} as const;
+
+const LANG_KEY = "splatt.lang";
+function initialLang(): Lang {
+  const saved = localStorage.getItem(LANG_KEY);
+  if (saved === "fr" || saved === "en") return saved;
+  return navigator.language?.toLowerCase().startsWith("en") ? "en" : "fr";
+}
 
 type Phase = "idle" | "generating" | "viewing";
 
@@ -33,6 +123,12 @@ function imageSrc(w: World, urlCache: Map<number, string>): string {
 const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
 
 export default function App() {
+  const [lang, setLang] = useState<Lang>(initialLang);
+  useEffect(() => {
+    localStorage.setItem(LANG_KEY, lang);
+  }, [lang]);
+  const t = LABELS[lang];
+
   const [phase, setPhase] = useState<Phase>("idle");
   const [prompt, setPrompt] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +155,7 @@ export default function App() {
   // rotating loading labels while generating
   useEffect(() => {
     if (phase !== "generating") return;
-    const labels = [
-      "Composition de l'environnement…",
-      "Cartographie de l'horizon…",
-      "Tissage du panorama 360°…",
-      "Assemblage de la sphère…",
-      "Presque là, tu vas y être…",
-    ];
+    const labels = t.loading;
     let i = 0;
     setLoadingLabel(labels[0]);
     const id = setInterval(() => {
@@ -73,7 +163,7 @@ export default function App() {
       setLoadingLabel(labels[i]);
     }, 3200);
     return () => clearInterval(id);
-  }, [phase]);
+  }, [phase, t.loading]);
 
   const closeOnboard = useCallback(() => {
     localStorage.setItem("splatt.seen", "1");
@@ -96,7 +186,7 @@ export default function App() {
       setError(null);
       setPhase("generating");
       try {
-        const result = await generateWorld(p);
+        const result = await generateWorld(p, lang);
         const blob = await tryCacheImage(result.imageUrl);
         const world: World = {
           prompt: p,
@@ -113,11 +203,11 @@ export default function App() {
         setPrompt("");
         enter(world);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Erreur réseau");
+        setError(err instanceof Error ? err.message : t.errorNet);
         setPhase("idle");
       }
     },
-    [phase, refresh, enter]
+    [phase, refresh, enter, lang, t.errorNet]
   );
 
   const remove = useCallback(
@@ -173,7 +263,7 @@ export default function App() {
 
   return (
     <div className="relative z-10 min-h-full">
-      {onboard && <Onboarding onClose={closeOnboard} />}
+      {onboard && <Onboarding onClose={closeOnboard} lang={lang} />}
 
       {/* ================= VIEWER ================= */}
       {phase === "viewing" && active && (
@@ -183,7 +273,7 @@ export default function App() {
             gyroEnabled={gyro}
             onLoaded={() => setImgReady(true)}
             onError={() => {
-              setError("Impossible de charger cette image.");
+              setError(t.errorImg);
               setImgReady(true);
             }}
           />
@@ -194,7 +284,7 @@ export default function App() {
               <div className="flex flex-col items-center gap-3">
                 <Orbit />
                 <div className="font-mono text-xs uppercase tracking-[0.3em] text-aurora-cyan">
-                  Projection…
+                  {t.projecting}
                 </div>
               </div>
             </div>
@@ -207,12 +297,12 @@ export default function App() {
                 onClick={() => setPhase("idle")}
                 className="flex items-center gap-2 rounded-full border border-void-line bg-void-800/70 px-4 py-2 text-sm text-ink-soft backdrop-blur transition hover:border-aurora-cyan/60 hover:text-ink-bright"
               >
-                <span className="text-aurora-cyan">←</span> Observatoire
+                <span className="text-aurora-cyan">←</span> {t.back}
               </button>
             </div>
             <div className="pointer-events-auto max-w-[60%] text-right">
               <div className="font-mono text-[10px] uppercase tracking-[0.3em] text-aurora-cyan/80">
-                Tu te tiens dans
+                {t.standingIn}
               </div>
               <h1 className="font-display text-lg font-bold leading-tight text-ink-bright drop-shadow sm:text-2xl">
                 {active.title}
@@ -232,7 +322,7 @@ export default function App() {
                 onClick={() => setShowCaption((s) => !s)}
                 className="rounded-full border border-void-line bg-void-800/70 px-4 py-2 text-xs text-ink-soft backdrop-blur transition hover:border-aurora-cyan/60 hover:text-ink-bright"
               >
-                {showCaption ? "Masquer la narration" : "Afficher la narration"}
+                {showCaption ? t.hideNarration : t.showNarration}
               </button>
               {isTouch && (
                 <button
@@ -243,11 +333,11 @@ export default function App() {
                       : "border-void-line bg-void-800/70 text-ink-soft hover:text-ink-bright"
                   }`}
                 >
-                  {gyro ? "Gyroscope ●" : "Gyroscope"}
+                  {gyro ? t.gyroOn : t.gyroOff}
                 </button>
               )}
               <div className="hidden font-mono text-[10px] uppercase tracking-[0.25em] text-ink-dim sm:block">
-                glisse pour regarder · molette pour zoomer
+                {t.lookHint}
               </div>
             </div>
           </div>
@@ -267,29 +357,45 @@ export default function App() {
                 SPLATT
               </div>
               <div className="font-mono text-[10px] uppercase tracking-[0.28em] text-aurora-cyan/70">
-                observatoire d'environnements
+                {t.subtitle}
               </div>
             </div>
           </div>
-          <button
-            onClick={() => setOnboard(true)}
-            className="rounded-full border border-void-line px-3 py-1.5 text-xs text-ink-dim transition hover:border-aurora-cyan/50 hover:text-ink-soft"
-            aria-label="Aide"
-          >
-            ?
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex overflow-hidden rounded-full border border-void-line">
+              {(["fr", "en"] as Lang[]).map((l) => (
+                <button
+                  key={l}
+                  onClick={() => setLang(l)}
+                  className={`px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.15em] transition ${
+                    lang === l
+                      ? "bg-aurora-cyan/20 text-aurora-cyan"
+                      : "text-ink-dim hover:text-ink-soft"
+                  }`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setOnboard(true)}
+              className="rounded-full border border-void-line px-3 py-1.5 text-xs text-ink-dim transition hover:border-aurora-cyan/50 hover:text-ink-soft"
+              aria-label={t.help}
+            >
+              ?
+            </button>
+          </div>
         </header>
 
         <section className="fadeup">
           <h1 className="font-display text-3xl font-bold leading-tight text-ink-bright sm:text-4xl">
-            Décris un lieu.{" "}
+            {t.heroLead}{" "}
             <span className="bg-gradient-to-r from-aurora-cyan to-aurora-violet bg-clip-text text-transparent">
-              Tiens-toi dedans.
+              {t.heroAccent}
             </span>
           </h1>
           <p className="mt-3 max-w-xl text-ink-soft">
-            Écris quelques mots. Splatt génère un panorama 360° et te place en son
-            centre — glisse pour regarder tout autour.
+            {t.heroBody}
           </p>
 
           <form
@@ -305,7 +411,7 @@ export default function App() {
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 disabled={phase === "generating"}
-                placeholder="ex. une forêt boréale sous les aurores…"
+                placeholder={t.placeholder}
                 className="min-w-0 flex-1 bg-transparent px-3 py-3 text-ink-bright placeholder:text-ink-dim focus:outline-none disabled:opacity-60"
               />
               <button
@@ -313,14 +419,14 @@ export default function App() {
                 disabled={phase === "generating" || !prompt.trim()}
                 className="flex flex-none items-center gap-2 rounded-xl bg-gradient-to-r from-aurora-blue to-aurora-cyan px-5 py-3 font-display text-sm font-semibold text-void-900 shadow-glow transition enabled:hover:brightness-110 enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {phase === "generating" ? "…" : "Générer"}
+                {phase === "generating" ? "…" : t.generate}
               </button>
             </div>
           </form>
 
           {/* idea chips */}
           <div className="mt-4 flex flex-wrap gap-2">
-            {IDEAS.map((idea) => (
+            {IDEAS[lang].map((idea) => (
               <button
                 key={idea}
                 disabled={phase === "generating"}
@@ -356,7 +462,7 @@ export default function App() {
               <div className="scan-line absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-aurora-cyan to-transparent" />
             </div>
             <div className="mt-3 font-mono text-[10px] uppercase tracking-[0.25em] text-ink-dim">
-              génération ~10–40 s · reste dans l'onglet
+              {t.genHint}
             </div>
           </section>
         )}
@@ -365,7 +471,7 @@ export default function App() {
         <section className="mt-12 flex-1">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="font-display text-sm font-semibold uppercase tracking-[0.2em] text-ink-soft">
-              Tes mondes
+              {t.worlds}
             </h2>
             <span className="font-mono text-xs text-ink-dim">{worlds.length}</span>
           </div>
@@ -374,7 +480,7 @@ export default function App() {
             <div className="rounded-2xl border border-dashed border-void-line/70 bg-void-800/30 p-10 text-center">
               <div className="mx-auto mb-3 h-10 w-10 rounded-full border border-void-line" />
               <p className="text-sm text-ink-dim">
-                Aucun monde pour l'instant. Génère ton premier environnement ci-dessus.
+                {t.emptyWorlds}
               </p>
             </div>
           ) : (
@@ -398,12 +504,12 @@ export default function App() {
                     </div>
                   </div>
                   <span className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-full bg-void-900/70 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-aurora-cyan opacity-0 backdrop-blur transition group-hover:opacity-100">
-                    entrer ◉
+                    {t.enterWorld}
                   </span>
                   <span
                     onClick={(e) => remove(w, e)}
                     role="button"
-                    aria-label="Supprimer"
+                    aria-label={t.delete}
                     className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-void-900/70 text-ink-dim opacity-0 backdrop-blur transition hover:text-aurora-magenta group-hover:opacity-100"
                   >
                     ✕
@@ -415,7 +521,7 @@ export default function App() {
         </section>
 
         <footer className="mt-12 border-t border-void-line/50 pt-5 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-dim">
-          Splatt · panorama génératif · local-first · pour Jac
+          {t.footer}
         </footer>
       </main>
     </div>

@@ -1,3 +1,5 @@
+import type { Lang } from "./App";
+
 export interface GenerateResult {
   imageUrl: string;
   narration: string;
@@ -5,21 +7,36 @@ export interface GenerateResult {
   title: string;
 }
 
+// Localized error messages for the network/stream fallbacks.
+const ERR = {
+  fr: {
+    http: (s: number) => `Erreur ${s}`,
+    empty: "Réponse vide du serveur",
+    incomplete: "Réponse incomplète du serveur",
+  },
+  en: {
+    http: (s: number) => `Error ${s}`,
+    empty: "Empty response from the server",
+    incomplete: "Incomplete response from the server",
+  },
+} as const;
+
 // Read an NDJSON stream and return the last non-empty JSON line's payload.
 // The server wraps the result as {"result": ...} or {"error": "..."}.
-export async function generateWorld(prompt: string): Promise<GenerateResult> {
+export async function generateWorld(prompt: string, lang: Lang): Promise<GenerateResult> {
+  const e = ERR[lang];
   const res = await fetch("/api/generate", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify({ prompt, lang }),
   });
 
   if (!res.body) {
     // Fallback: non-streamed error responses (400/405/500) arrive as plain JSON.
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+    if (!res.ok) throw new Error(data.error || e.http(res.status));
     if (data.result) return data.result as GenerateResult;
-    throw new Error("Réponse vide du serveur");
+    throw new Error(e.empty);
   }
 
   const reader = res.body.getReader();
@@ -50,9 +67,9 @@ export async function generateWorld(prompt: string): Promise<GenerateResult> {
   consume(decoder.decode());
 
   const payload = last as { result?: GenerateResult; error?: string } | null;
-  if (!payload) throw new Error("Réponse vide du serveur");
+  if (!payload) throw new Error(e.empty);
   if (payload.error) throw new Error(payload.error);
-  if (!payload.result) throw new Error("Réponse incomplète du serveur");
+  if (!payload.result) throw new Error(e.incomplete);
   return payload.result;
 }
 
