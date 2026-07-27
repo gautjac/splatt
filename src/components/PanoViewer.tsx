@@ -28,7 +28,9 @@ export default function PanoViewer({ imageUrl, gyroEnabled, onLoaded, onError }:
     if (!mount) return;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1100);
+    // Wider FOV = you take in more of the scene at once, so it feels like you
+    // are standing back from it rather than pressed up against the texture.
+    const camera = new THREE.PerspectiveCamera(84, 1, 0.1, 1100);
     camera.position.set(0, 0, 0.01);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -38,13 +40,17 @@ export default function PanoViewer({ imageUrl, gyroEnabled, onLoaded, onError }:
     renderer.domElement.style.touchAction = "none";
     renderer.domElement.style.display = "block";
 
-    // Inside-out sphere: flip on X so the texture reads correctly from the center.
+    // Inside-out sphere: flip on X so the texture reads correctly (un-mirrored)
+    // from the center. The negative scale reverses the winding, so the inner
+    // surface becomes FRONT-facing — rendering it needs FrontSide, NOT BackSide.
+    // (scale(-1) + BackSide double-flips and culls the faces we look at → a
+    // blank sphere, which read as a black void.)
     const geometry = new THREE.SphereGeometry(500, 64, 40);
     geometry.scale(-1, 1, 1);
 
     const material = new THREE.MeshBasicMaterial({
       color: 0x223055, // shown until texture loads
-      side: THREE.BackSide,
+      side: THREE.FrontSide,
     });
     const sphere = new THREE.Mesh(geometry, material);
     scene.add(sphere);
@@ -68,6 +74,7 @@ export default function PanoViewer({ imageUrl, gyroEnabled, onLoaded, onError }:
         material.color.set(0xffffff);
         material.map = texture;
         material.needsUpdate = true;
+        renderer.render(scene, camera); // paint the first textured frame immediately
         onLoaded?.();
       },
       undefined,
@@ -120,7 +127,7 @@ export default function PanoViewer({ imageUrl, gyroEnabled, onLoaded, onError }:
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      camera.fov = Math.max(38, Math.min(92, camera.fov + e.deltaY * 0.03));
+      camera.fov = Math.max(38, Math.min(100, camera.fov + e.deltaY * 0.03));
       camera.updateProjectionMatrix();
       markInteract();
     };

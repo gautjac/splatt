@@ -73,11 +73,20 @@ export async function generateWorld(prompt: string, lang: Lang): Promise<Generat
   return payload.result;
 }
 
-// Try to cache the FAL image as a Blob so the world survives URL expiry.
-// Best-effort: CORS may block it; that's fine — we still keep the URL.
+// AuraSR upscales the 1440×720 base 4× → a huge ~5760px PNG (tens of MB), and
+// it rounds the height to a tile boundary (→ ~2.045:1, not a clean 2:1). Serve
+// it through the Netlify Image CDN: transcode to JPEG and force an exact
+// 4096×2048 (fit=fill) — a crisp, mobile-safe (≤ WebGL MAX_TEXTURE_SIZE),
+// geometrically-correct 2:1 equirectangular at ~1.7 MB. Same-origin + cached.
+export function imageCdn(url: string): string {
+  return `/.netlify/images?url=${encodeURIComponent(url)}&fm=jpg&q=82&w=4096&h=2048&fit=fill`;
+}
+
+// Cache the panorama as a durable Blob so the world survives FAL URL expiry.
+// Fetched through the Image CDN so the stored blob is the light JPEG.
 export async function tryCacheImage(url: string): Promise<Blob | undefined> {
   try {
-    const res = await fetch(url, { mode: "cors" });
+    const res = await fetch(imageCdn(url));
     if (!res.ok) return undefined;
     const blob = await res.blob();
     if (blob.size === 0) return undefined;

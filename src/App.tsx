@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db, type World } from "./db";
-import { generateWorld, tryCacheImage } from "./api";
+import { generateWorld, tryCacheImage, imageCdn } from "./api";
 import PanoViewer from "./components/PanoViewer";
 import Onboarding from "./components/Onboarding";
 
@@ -39,7 +39,7 @@ const LABELS = {
       "Écris quelques mots. Splatt génère un panorama 360° et te place en son centre — glisse pour regarder tout autour.",
     placeholder: "ex. une forêt boréale sous les aurores…",
     generate: "Générer",
-    genHint: "génération ~10–40 s · reste dans l'onglet",
+    genHint: "génération ~20–50 s · reste dans l'onglet",
     worlds: "Tes mondes",
     emptyWorlds: "Aucun monde pour l'instant. Génère ton premier environnement ci-dessus.",
     enterWorld: "entrer ◉",
@@ -59,6 +59,7 @@ const LABELS = {
       "Composition de l'environnement…",
       "Cartographie de l'horizon…",
       "Tissage du panorama 360°…",
+      "Affinage des détails (4×)…",
       "Assemblage de la sphère…",
       "Presque là, tu vas y être…",
     ],
@@ -72,7 +73,7 @@ const LABELS = {
       "Type a few words. Splatt generates a 360° panorama and places you at its centre — drag to look all around.",
     placeholder: "e.g. a boreal forest under the northern lights…",
     generate: "Generate",
-    genHint: "generating ~10–40 s · stay in this tab",
+    genHint: "generating ~20–50 s · stay in this tab",
     worlds: "Your worlds",
     emptyWorlds: "No worlds yet. Generate your first environment above.",
     enterWorld: "enter ◉",
@@ -92,6 +93,7 @@ const LABELS = {
       "Composing the environment…",
       "Mapping the horizon…",
       "Weaving the 360° panorama…",
+      "Sharpening the detail (4×)…",
       "Assembling the sphere…",
       "Almost there, you're about to arrive…",
     ],
@@ -107,7 +109,9 @@ function initialLang(): Lang {
 
 type Phase = "idle" | "generating" | "viewing";
 
-// blob → object URL cache so we can prefer durable local copies
+// Prefer the durable local Blob (a light JPEG that survives FAL URL expiry);
+// otherwise serve the remote panorama through the Netlify Image CDN so we get
+// a same-origin, transcoded (~2 MB) JPEG rather than the raw ~12 MB PNG.
 function imageSrc(w: World, urlCache: Map<number, string>): string {
   if (w.imageBlob && w.id != null) {
     let u = urlCache.get(w.id);
@@ -117,7 +121,7 @@ function imageSrc(w: World, urlCache: Map<number, string>): string {
     }
     return u;
   }
-  return w.imageUrl;
+  return imageCdn(w.imageUrl);
 }
 
 const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
@@ -173,6 +177,7 @@ export default function App() {
 
   const enter = useCallback((w: World) => {
     setActive(w);
+    setError(null);
     setImgReady(false);
     setShowCaption(true);
     setGyro(false);
@@ -279,13 +284,31 @@ export default function App() {
           />
 
           {/* loading veil while texture decodes */}
-          {!imgReady && (
+          {!imgReady && !error && (
             <div className="absolute inset-0 flex items-center justify-center bg-void-900/70 backdrop-blur-sm">
               <div className="flex flex-col items-center gap-3">
                 <Orbit />
                 <div className="font-mono text-xs uppercase tracking-[0.3em] text-aurora-cyan">
                   {t.projecting}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* image failed to load — don't leave a silent black void */}
+          {error && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-void-900/85 p-6 backdrop-blur-sm">
+              <div className="fadeup max-w-sm rounded-2xl border border-aurora-magenta/40 bg-void-800/80 p-6 text-center">
+                <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-aurora-magenta/50 text-aurora-magenta">
+                  !
+                </div>
+                <p className="text-sm text-ink-soft">{error}</p>
+                <button
+                  onClick={() => setPhase("idle")}
+                  className="mt-4 rounded-full border border-void-line bg-void-800/70 px-4 py-2 text-xs text-ink-soft transition hover:border-aurora-cyan/60 hover:text-ink-bright"
+                >
+                  ← {t.back}
+                </button>
               </div>
             </div>
           )}

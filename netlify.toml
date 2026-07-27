@@ -6,6 +6,11 @@
 [functions]
   node_bundler = "esbuild"
 
+# Allow the Netlify Image CDN to transcode the FAL panoramas (heavy PNG → light
+# JPEG) via /.netlify/images?url=<fal-url>&fm=jpg. Same-origin + CDN-cached.
+[images]
+  remote_images = ["https://[a-z0-9-]+\\.fal\\.media/.*", "https://fal\\.media/.*"]
+
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/:splat"

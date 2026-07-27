@@ -73,21 +73,24 @@ const schemaEN = {
   required: ["title", "expandedPrompt", "narration"],
 };
 
-// -------- FAL flux/dev image generation --------
+// -------- FAL FLUX1.1 [pro] image generation --------
+// Every size is an exact 2:1 ratio — equirectangular panoramas map 360°×180°
+// onto the sphere, so a non-2:1 image would come out vertically distorted.
+// (pro's ultra variant can't hit 2:1: its aspect ratios are fixed presets.)
 
-async function generatePanorama(prompt: string): Promise<string> {
+async function generatePanorama(prompt: string, signal?: AbortSignal): Promise<string> {
   const key = process.env.FAL_API_KEY;
   if (!key) throw new Error("Server missing FAL_API_KEY");
 
   const sizes = [
-    { width: 1024, height: 512 }, // preferred 2:1 equirectangular
-    { width: 1216, height: 640 },
-    { width: 1024, height: 576 },
+    { width: 1440, height: 720 }, // preferred 2:1 equirectangular (~1MP native)
+    { width: 1280, height: 640 }, // 2:1 fallback
+    { width: 1024, height: 512 }, // 2:1 fallback
   ];
 
   let lastErr = "";
   for (const image_size of sizes) {
-    const res = await fetch("https://fal.run/fal-ai/flux/dev", {
+    const res = await fetch("https://fal.run/fal-ai/flux-pro/v1.1", {
       method: "POST",
       headers: {
         Authorization: `Key ${key}`,
@@ -96,11 +99,11 @@ async function generatePanorama(prompt: string): Promise<string> {
       body: JSON.stringify({
         prompt,
         image_size,
-        num_inference_steps: 28,
-        guidance_scale: 3.5,
         num_images: 1,
-        enable_safety_checker: false,
+        output_format: "jpeg",
+        safety_tolerance: "5", // lenient — these are scenic environments
       }),
+      signal,
     });
 
     if (!res.ok) {
@@ -119,6 +122,33 @@ async function generatePanorama(prompt: string): Promise<string> {
     return url;
   }
   throw new Error(lastErr || "FAL image generation failed");
+}
+
+// -------- AuraSR 4x super-resolution --------
+// Faithful GAN upscale (no creative hallucination that would break the seam).
+// 1024x512 → 4096x2048: sharp, and stays at/under the universal WebGL
+// MAX_TEXTURE_SIZE of 4096 so it never fails to texture on mobile GPUs.
+async function upscalePanorama(imageUrl: string, signal?: AbortSignal): Promise<string> {
+  const key = process.env.FAL_API_KEY;
+  if (!key) throw new Error("Server missing FAL_API_KEY");
+
+  const res = await fetch("https://fal.run/fal-ai/aura-sr", {
+    method: "POST",
+    headers: { Authorization: `Key ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      image_url: imageUrl,
+      upscale_factor: 4,
+      overlapping_tiles: false, // ~half the time; final CDN downscale hides tile seams
+      checkpoint: "v2",
+    }),
+    signal,
+  });
+
+  if (!res.ok) throw new Error(`AuraSR ${res.status}: ${await res.text()}`);
+  const data = (await res.json()) as { image?: { url?: string } };
+  const url = data?.image?.url;
+  if (!url) throw new Error("AuraSR returned no image URL");
+  return url;
 }
 
 export default async function handler(req: Request): Promise<Response> {
@@ -141,7 +171,20 @@ export default async function handler(req: Request): Promise<Response> {
       ? `Place requested by Jac: “${prompt}”\n\nProduce the title, the equirectangular image instruction and the narration.`
       : `Lieu demandé par Jac : « ${prompt} »\n\nProduis le titre, la consigne d'image équirectangulaire et la narration.`;
 
-  // Slow (Claude + FAL image, ~10–40s) → keep the connection alive with ndjson heartbeats.
+  // The whole pipeline (Claude + flux-pro + AuraSR) must finish before Netlify
+  // kills the function (~26s). Work to a deadline: bound each FAL call with an
+  // abort signal, prioritise returning a *usable* image, and treat the upscale
+  // as optional — if there isn't time, ship the base panorama instead of dying.
+  const DEADLINE_MS = 23000;
+  const startedAt = Date.now();
+  const timeLeft = () => DEADLINE_MS - (Date.now() - startedAt);
+  const abortIn = (reserveMs: number) => {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), Math.max(0, timeLeft() - reserveMs));
+    return { signal: ac.signal, clear: () => clearTimeout(t) };
+  };
+
+  // Slow (Claude + FAL image) → keep the connection alive with ndjson heartbeats.
   return ndjsonStream(async () => {
     const expanded = await forcedToolJSON<Expanded>({
       model: FAST,
@@ -161,7 +204,42 @@ export default async function handler(req: Request): Promise<Response> {
       maxTokens: 900,
     });
 
-    const imageUrl = await generatePanorama(expanded.expandedPrompt);
+    // Base panorama is required — give it most of the budget (reserve time for
+    // the optional upscale). If even this can't finish, fail with a clear
+    // message instead of letting the function get killed (→ "empty response").
+    let baseUrl: string;
+    {
+      const g = abortIn(5000);
+      try {
+        baseUrl = await generatePanorama(expanded.expandedPrompt, g.signal);
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") {
+          throw new Error(
+            lang === "en"
+              ? "Image generation took too long — please try again."
+              : "La génération d'image a été trop longue — réessaie."
+          );
+        }
+        throw err;
+      } finally {
+        g.clear();
+      }
+    }
+
+    // Upscale is a best-effort enhancement: only attempt it if enough of the
+    // budget remains, and fall back to the (already good) base panorama if it
+    // times out or fails. The client's Image CDN upscales the base to 4096 too.
+    let imageUrl = baseUrl;
+    if (timeLeft() > 5000) {
+      const u = abortIn(1500);
+      try {
+        imageUrl = await upscalePanorama(baseUrl, u.signal);
+      } catch (err) {
+        console.warn("panorama upscale skipped/failed, using base image:", err);
+      } finally {
+        u.clear();
+      }
+    }
 
     return {
       imageUrl,
